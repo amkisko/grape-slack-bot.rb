@@ -17,4 +17,4 @@ Andrei Makarov
 
 ## Next
 
-- Consumers that kept a local enabled?-first override can drop it after upgrading past this fix.
+- Consumers that kept a local enabled?-first override can drop it after upgrading to 4.0.0.

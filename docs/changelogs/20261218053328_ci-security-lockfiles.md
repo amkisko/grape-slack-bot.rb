@@ -20,8 +20,7 @@ Andrei Makarov
 
 ## Next
 
-- Push the branch and confirm the `test` workflow on GitHub Actions.
-- Cut a gem release that publishes the new Ruby and Active Support floors when ready.
+- Deliver 4.0.0 with `make release` after the prepare commit lands on `main`.
 
 ## Source
 

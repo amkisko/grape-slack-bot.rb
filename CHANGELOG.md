@@ -2,9 +2,20 @@
 
 ## Unreleased
 
-- Require Ruby >= 3.4 and Active Support >= 8.0.5.2.
-- Relock Rack to >= 3.2.9 and Addressable to >= 2.10.0 in the test graphs for current advisories.
-- Skip `SlackBot::DevConsole` log blocks when logging is disabled, so callers do not build discarded messages.
+## 4.0.0 (2026-12-18)
+
+- BREAKING: Require Ruby >= 3.4 and Active Support >= 8.0.5.2.
+- Reject signed Slack requests with a malformed timestamp or a signature that is not the full `v0=` digest form; return HTTP 401.
+- Prefer the signed POST body for command, interaction, and event routes; drop query-string fields before dispatch.
+- Validate interaction, command, and event payload shapes before calling handlers.
+- Match slash-command routes by the longest token with a word boundary.
+- Escape callback storage owner ids, verify stored ownership on read, and refuse stale view bindings.
+- Raise when callback creation or view-index writes fail instead of continuing after a false store result.
+- Parse Slack API JSON responses fully and require a boolean `ok`; drop truncated success-prefix shortcuts.
+- Keep Slack API parser and network failure details out of logs and raised error causes.
+- Accept `commands` response URLs under the existing HTTPS host checks.
+- Reject invalid command arguments and non-positive pagination inputs.
+- Skip `SlackBot::DevConsole` log blocks when logging is disabled so callers do not build discarded messages.
 
 ## 3.0.1 (2026-11-19)
 
