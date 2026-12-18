@@ -8,6 +8,11 @@ describe SlackBot::DevConsole do
     described_class.logger = logger
   end
 
+  after do
+    described_class.enabled = false
+    described_class.remove_instance_variable(:@logger) if described_class.instance_variable_defined?(:@logger)
+  end
+
   describe ".enabled=" do
     it "sets the enabled value" do
       expect { described_class.enabled = false }.to change(described_class, :enabled?).from(true).to(false)
