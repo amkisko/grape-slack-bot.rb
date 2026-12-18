@@ -92,6 +92,20 @@ describe SlackBot::Schema::Responses do
     expect(JSON.parse(last_response.body)).to eq("closed" => true)
   end
 
+  it "rejects malformed state when resolving a submitted field" do
+    submission = Class.new(SlackBot::Schema::ViewSubmission) do
+      def resolve
+        {value: view_state(:title, :text)}
+      end
+    end
+    configure_shortcut(submission, nil)
+    modal = open_shortcut
+    [[], {values: {title: {text: false}}}, {values: {title: {text: {selected_options: [nil]}}}}].each do |state|
+      send_payload("view_submission", view: modal.merge("state" => state))
+      expect(JSON.parse(last_response.body)["error"]).to include("Invalid Slack payload")
+    end
+  end
+
   %i[update push].each do |operation|
     it "returns the #{operation} submission response and preserves routing from its rendered view" do
       view_ref = view_class
@@ -229,6 +243,20 @@ describe SlackBot::Schema::Responses do
 
     send_payload("shortcut", callback_id: "task", trigger_id: "trigger")
 
+    expect(JSON.parse(last_response.body)["error"]).to eq("Unable to store Slack callback")
+  end
+
+  it "reports a failed view index write without repeating the Slack request" do
+    configure_shortcut(Class.new(SlackBot::Schema::ViewSubmission), nil)
+    allow(storage).to receive(:write).and_wrap_original do |write, key, value, **options|
+      value.is_a?(String) ? false : write.call(key, value, **options)
+    end
+    request = stub_request(:post, "https://slack.com/api/views.open")
+      .to_return(status: 200, body: '{"ok":true,"view":{"id":"V1"}}')
+
+    send_payload("shortcut", callback_id: "task", trigger_id: "trigger")
+
+    expect(request).to have_been_requested.once
     expect(JSON.parse(last_response.body)["error"]).to eq("Unable to store Slack callback")
   end
 

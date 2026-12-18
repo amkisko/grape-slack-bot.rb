@@ -493,6 +493,25 @@ describe SlackBot::SlashCommandEndpointConfig do
       expect(result).to be_nil
     end
 
+    it "does not route on a command in the middle of the argument text" do
+      expect(endpoint.find_command_config("notes\nstart today")).to be_nil
+    end
+
+    it "routes to the most specific handler in parent to child order" do
+      start = endpoint.command(:start, subcommand_class)
+      game = start.argument_command(:game, command_class)
+      round = game.argument_command(:round)
+      expect(endpoint.find_command_config("start game round count=2")).to eq(round)
+      expect(round.command_klass).to eq(command_class)
+      expect(endpoint.find_command_config("start game other")).to eq(game)
+      expect(endpoint.find_command_config("start games")).to eq(start)
+    end
+
+    it "supports overlapping multiword tokens regardless of registration order" do
+      specific = endpoint.command(:"start now", command_class)
+      expect(endpoint.find_command_config("start now\tcount=1")).to eq(specific)
+    end
+
     it "matches route tokens that contain regular expression characters" do
       endpoint.command(:"start|stop", subcommand_class)
       result = endpoint.find_command_config("start|stop args")

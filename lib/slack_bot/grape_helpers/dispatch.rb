@@ -18,9 +18,7 @@ module SlackBot
       def resolve_user_session(team_id, user_id)
         return if team_id.blank? || user_id.blank?
 
-        slack_bot_config.user_session_resolver!.call(team_id, user_id)
-      rescue SlackBot::Errors::ConfigurationError
-        nil
+        slack_bot_config.user_session_resolver_method&.call(team_id, user_id)
       end
 
       def resolve_event_user(params)

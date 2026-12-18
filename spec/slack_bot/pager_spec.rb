@@ -59,6 +59,21 @@ describe SlackBot::Pager do
   end
 
   describe "#initialize" do
+    it "uses defaults for absent arguments and rejects invalid page sizes and positions" do
+      pager = described_class.new([], args: nil)
+      expect(pager.pages_count).to eq(0)
+      expect(pager.offset).to eq(0)
+      ["zero", "-1", "0", ["2", "3"]].each do |value|
+        expect { described_class.new([], args: {per_page: value}) }.to raise_error(SlackBot::Errors::InvalidPayloadError)
+        expect { described_class.new([], args: {page: value}) }.to raise_error(SlackBot::Errors::InvalidPayloadError)
+      end
+    end
+
+    it "counts the last partial page exactly for large counts" do
+      source = double(count: 2**54 + 1)
+      expect(described_class.new(source, args: args, limit: 2).pages_count).to eq(2**53 + 1)
+    end
+
     it "uses DEFAULT_LIMIT when limit is not provided" do
       source_cursor = double(count: 10)
       pager = described_class.new(source_cursor, args: args)

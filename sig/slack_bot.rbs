@@ -225,6 +225,7 @@ module SlackBot
 
     def reload: () -> self
     def save: () -> void
+    def save!: () -> void
     def update: (Hash[String, untyped] payload) -> void
     def destroy: () -> void
 
@@ -238,6 +239,7 @@ module SlackBot
     def handler_class: () -> Class?
 
     def read_view_callback_id: () -> String?
+    def view_callback: () -> Callback?
   end
 
   class Command
@@ -306,11 +308,11 @@ module SlackBot
     DEFAULT_LIMIT: Integer
 
     attr_reader source_cursor: ActiveRecord::Relation
-    attr_reader args: Args
+    attr_reader args: Args?
     attr_reader limit: Integer
     attr_reader page: Integer
 
-    def initialize: (ActiveRecord::Relation source_cursor, args: Args, ?limit: Integer, ?page: Integer) -> void
+    def initialize: (ActiveRecord::Relation source_cursor, args: Args?, ?limit: Integer, ?page: Integer) -> void
 
     def total_count: () -> Integer
     def pages_count: () -> Integer

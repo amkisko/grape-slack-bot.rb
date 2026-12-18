@@ -25,6 +25,73 @@ describe SlackBot::Callback do
 
   let(:callback_id) { "test_callback_id" }
 
+  context "with a shared store" do
+    let(:config) { SlackBot::Config.new }
+    let(:store) { ActiveSupport::Cache::MemoryStore.new }
+
+    before { config.callback_storage(store) }
+
+    it "keeps callback records separate from view indexes with the same ID" do
+      callback.id = callback.view_id = "V1"
+      callback.save
+      expect(described_class.find_by_view_id("V1", user: user, config: config).id).to eq("V1")
+      expect(described_class.find("V1", user: user, config: config).payload).to eq(test: "test")
+    end
+
+    it "stops routing an old view when a callback moves" do
+      callback.view_id = "V1"
+      callback.save
+      callback.view_id = "V2"
+      callback.save
+      expect(described_class.find_by_view_id("V1", user: user, config: config)).to be_nil
+      expect(described_class.find_by_view_id("V2", user: user, config: config).id).to eq(callback.id)
+    end
+
+    it "stops serving destroyed callbacks through the view index" do
+      callback.view_id = "V1"
+      callback.save
+      callback.destroy
+      expect(callback.read_view_callback_id).to be_nil
+      expect(described_class.find_by_view_id("V1", user: user, config: config)).to be_nil
+    end
+
+    it "does not let an older callback delete the replacement view binding" do
+      callback.view_id = "V1"
+      callback.save
+      replacement = described_class.new(user: user, config: config, view_id: "V1")
+      replacement.save
+      callback.destroy
+      expect(described_class.find_by_view_id("V1", user: user, config: config).id).to eq(replacement.id)
+    end
+
+    it "separates user and callback IDs containing delimiters" do
+      other = Struct.new(:id).new("1:group")
+      callback.id = "group:task"
+      callback.save
+      expect(described_class.find("task", user: other, config: config)).to be_nil
+
+      described_class.create(id: "task", user: other, class_name: "Other", config: config)
+      expect(described_class.find(callback.id, user: user, config: config).class_name).to eq("Test")
+      expect(described_class.find("task", user: other, config: config).class_name).to eq("Other")
+    end
+
+    it "does not grant access through a modified record field" do
+      callback.save
+      lookup = described_class.new(id: callback.id, user: Struct.new(:id).new(2), config: config)
+      config.callback_user_finder(->(_id) { user })
+      lookup.data[:user_id] = user.id
+      expect(lookup.user).to be_nil
+      expect { lookup.reload }.to raise_error(SlackBot::Errors::CallbackNotFound)
+    end
+
+    it "does not return an unsaved callback from create" do
+      allow(store).to receive(:write).and_return(false)
+      expect {
+        described_class.create(class_name: "Test", user: user, config: config)
+      }.to raise_error(SlackBot::Errors::SlackApiError)
+    end
+  end
+
   describe ".find" do
     subject(:find) { described_class.find(callback_id, user: user, config: config) }
 
@@ -65,29 +132,6 @@ describe SlackBot::Callback do
 
       it "returns nil" do
         expect(find).to be_nil
-      end
-    end
-  end
-
-  describe ".find_by_view_id" do
-    subject(:find_by_view_id) { described_class.find_by_view_id("view_123", user: user, config: config) }
-
-    before do
-      allow(callback_storage_instance).to receive(:read).with("#{SlackBot::Callback::CALLBACK_KEY_PREFIX}:u#{user.id}:view_123").and_return("callback_id_123")
-      allow(described_class).to receive(:find).with("callback_id_123", user: user, config: config).and_return(callback)
-    end
-
-    it "finds callback by view_id" do
-      expect(find_by_view_id).to eq(callback)
-    end
-
-    context "when callback_id is not found" do
-      before do
-        allow(callback_storage_instance).to receive(:read).with("#{SlackBot::Callback::CALLBACK_KEY_PREFIX}:u#{user.id}:view_123").and_return(nil)
-      end
-
-      it "returns nil" do
-        expect(find_by_view_id).to be_nil
       end
     end
   end
@@ -291,19 +335,6 @@ describe SlackBot::Callback do
       callback.destroy
     end
 
-    context "when view_id is present" do
-      before do
-        callback.view_id = "view_123"
-      end
-
-      it "deletes view storage key" do
-        expect(callback_storage_instance).to receive(:delete).with(
-          "#{SlackBot::Callback::CALLBACK_KEY_PREFIX}:u#{user.id}:view_123"
-        )
-        callback.destroy
-      end
-    end
-
     context "when id is blank" do
       before do
         callback.id = nil
@@ -372,29 +403,6 @@ describe SlackBot::Callback do
     it "updates class_name to handler class name" do
       callback.handler_class = handler_class
       expect(callback.class_name).to eq("NewHandlerClass")
-    end
-  end
-
-  describe "#read_view_callback_id" do
-    before do
-      callback.view_id = "view_123"
-      allow(callback_storage_instance).to receive(:read).with(
-        "#{SlackBot::Callback::CALLBACK_KEY_PREFIX}:u#{user.id}:view_123"
-      ).and_return("callback_id_123")
-    end
-
-    it "reads callback_id from storage using view_id" do
-      expect(callback.read_view_callback_id).to eq("callback_id_123")
-    end
-
-    context "when view_id is blank" do
-      before do
-        callback.view_id = nil
-      end
-
-      it "returns nil" do
-        expect(callback.read_view_callback_id).to be_nil
-      end
     end
   end
 

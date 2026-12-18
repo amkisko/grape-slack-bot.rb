@@ -25,17 +25,17 @@ Gem::Specification.new do |gem|
 
   gem.files = Dir.glob("lib/**/*.rb") + Dir.glob("sig/**/*.rbs") + root_files
 
-  gem.required_ruby_version = ">= 3"
+  gem.required_ruby_version = ">= 3.4"
   gem.require_paths = ["lib"]
 
   gem.add_runtime_dependency "rack", "~> 3.0"
   gem.add_runtime_dependency "grape", ">= 1.6", "< 5.0"
   gem.add_runtime_dependency "faraday", ">= 2.14.3", "< 3.0"
-  gem.add_runtime_dependency "activesupport", ">= 7.2.3.2", "< 9.0"
-  gem.add_runtime_dependency "ostruct", ">= 0.6"
+  gem.add_runtime_dependency "activesupport", ">= 8.0.5.2", "< 9.0"
 
   gem.add_development_dependency "rspec", "~> 3"
-  gem.add_development_dependency "polyrun", ">= 2.2.9"
+  gem.add_development_dependency "ostruct", ">= 0.6"
+  gem.add_development_dependency "polyrun", ">= 3.0"
   gem.add_development_dependency "webmock", "~> 3"
   gem.add_development_dependency "rake", "~> 13"
   gem.add_development_dependency "standard", "~> 1.52"

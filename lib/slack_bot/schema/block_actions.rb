@@ -28,7 +28,7 @@ module SlackBot
       private
 
       def run_action(destination, extractors, action)
-        arguments = extractors.transform_values { |source| extract_argument(source, action) }
+        arguments = extractors.empty? ? extractors : extractors.transform_values { |source| extract_argument(source, action) }
         if destination.is_a?(Class)
           destination.new(**arguments).call
         else

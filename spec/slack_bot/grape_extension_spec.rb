@@ -884,6 +884,26 @@ describe SlackBot::GrapeExtension do
   end
 
   describe "commands endpoint" do
+    it "authorizes the same session that the command receives" do
+      lookups = []
+      configuration = SlackBot::Config.new
+      configuration.slash_command_endpoint(:game, command_class)
+      configuration.user_session_resolver(lambda do |team, id|
+        lookups << [team, id]
+        OpenStruct.new(user: OpenStruct.new(id: id)) if lookups.one?
+      end)
+      @app = Class.new(Grape::API) do
+        include SlackBot::GrapeExtension
+
+        helpers { define_method(:slack_bot_config) { configuration } }
+      end
+      body = Rack::Utils.build_query(command: "/game", team_id: "T123", user_id: "U123")
+      post "/commands/game", body, slack_form_headers(Time.now.to_i, body)
+
+      expect(lookups).to eq([["T123", "U123"]])
+      expect(JSON.parse(last_response.body)["text"]).to eq("Hello")
+    end
+
     before do
       ENV["SLACK_TEAM_ID"] = "T123"
       allow_any_instance_of(command_class).to receive(:only_direct_message?).and_return(false)

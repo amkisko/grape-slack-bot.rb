@@ -9,7 +9,14 @@ module SlackBot
     end
 
     def call
-      Rack::Utils.parse_query(@args)
+      Rack::Utils.parse_query(@args) do |part|
+        decoded = Rack::Utils.unescape(part)
+        raise ArgumentError unless decoded.valid_encoding?
+
+        decoded
+      end
+    rescue ArgumentError, RangeError
+      raise Errors::InvalidPayloadError.new("Invalid command arguments"), cause: nil
     end
   end
 

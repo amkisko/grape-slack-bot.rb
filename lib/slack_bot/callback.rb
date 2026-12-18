@@ -16,17 +16,13 @@ module SlackBot
     end
 
     def self.find_by_view_id(view_id, user: nil, config: nil)
-      callback = new(view_id: view_id, user: user, config: config)
-      callback_id = callback.read_view_callback_id
-      return if callback_id.blank?
-
-      find(callback_id, user: user, config: config)
+      new(view_id: view_id, user: user, config: config).view_callback
     end
 
     def self.create(class_name:, user:, id: nil, channel_id: nil, config: nil, payload: nil, expires_in: nil, user_scope: nil)
       callback =
         new(id: id, class_name: class_name, user: user, channel_id: channel_id, payload: payload, config: config, expires_in: expires_in, user_scope: user_scope)
-      callback.save
+      callback.save!
       callback
     end
 
@@ -56,21 +52,27 @@ module SlackBot
     end
 
     def reload
-      cached_data = read_data
+      cached_data = config.callback_storage!.read(storage_key)
       SlackBot::DevConsole.log_check("Read Slack callback")
-      raise SlackBot::Errors::CallbackNotFound if cached_data.nil?
+      unless cached_data.is_a?(Hash) && cached_data[:user_id] == user_id && cached_data.key?(:args)
+        raise SlackBot::Errors::CallbackNotFound
+      end
 
       @data = cached_data
-      parse_args
+      args.raw_args = data.fetch(:args)
       self
     end
 
     def save
       @id = generate_id if id.blank?
-      serialize_args
+      @data[:args] = args.to_s
 
       SlackBot::DevConsole.log_check("Write Slack callback")
       write_data(data)
+    end
+
+    def save!
+      raise Errors::SlackApiError.new("Unable to store Slack callback") if save == false
     end
 
     def update(payload)
@@ -89,14 +91,16 @@ module SlackBot
     def destroy
       return if id.blank?
 
-      delete_data
+      # The store cannot compare and delete atomically. Let the view index
+      # expire so a concurrent replacement keeps its binding.
+      config.callback_storage!.delete(storage_key)
     end
 
     def user
       return if user_id.blank?
-      return @user if @user&.id == user_id
+      return if @user && @user.id != user_id
 
-      @user = config.callback_user_finder!.call(user_id)
+      @user || config.callback_user_finder!.call(user_id)
     end
 
     def user=(user)
@@ -161,55 +165,43 @@ module SlackBot
     end
 
     def read_view_callback_id
+      view_callback&.id
+    end
+
+    def view_callback
       return if view_id.blank?
 
-      config.callback_storage!.read(view_storage_key)
+      callback_id = config.callback_storage!.read(storage_key(:view))
+      return unless callback_id.is_a?(String) && callback_id.present?
+
+      record = self.class.find(callback_id, user: @user, config: config)
+      record if record&.view_id == view_id
     end
 
     private
-
-    def parse_args
-      args.raw_args = data.fetch(:args)
-    end
-
-    def serialize_args
-      @data[:args] = args.to_s
-    end
 
     def generate_id
       SecureRandom.hex(10)
     end
 
-    def storage_key
-      if user.blank?
+    def storage_key(kind = :callback)
+      if @user&.id.blank?
         raise SlackBot::Errors::SlackApiError.new("User is required for scoped callback")
       end
+      raise SlackBot::Errors::CallbackNotFound if @user.id != user_id
 
-      "#{CALLBACK_KEY_PREFIX}:u#{user.id}:#{id}"
-    end
+      scope = Rack::Utils.escape(@user.id.to_s)
+      return "#{CALLBACK_KEY_PREFIX}:v#{scope}:#{view_id}" if kind == :view
 
-    def view_storage_key
-      if user.blank?
-        raise SlackBot::Errors::SlackApiError.new("User is required for scoped callback")
-      end
-
-      "#{CALLBACK_KEY_PREFIX}:u#{user.id}:#{view_id}"
-    end
-
-    def read_data
-      config.callback_storage!.read(storage_key)
+      "#{CALLBACK_KEY_PREFIX}:u#{scope}:#{id}"
     end
 
     def write_data(data)
       storage = config.callback_storage!
       saved = storage.write(storage_key, data, expires_in: expires_in)
-      storage.write(view_storage_key, id, expires_in: expires_in) if saved != false && view_id.present?
-      saved
-    end
+      return saved if saved == false || view_id.blank?
 
-    def delete_data
-      config.callback_storage!.delete(view_storage_key) if view_id.present?
-      config.callback_storage!.delete(storage_key)
+      storage.write(storage_key(:view), id, expires_in: expires_in)
     end
   end
 end

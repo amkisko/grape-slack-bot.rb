@@ -30,7 +30,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - gemfile: rails72
+          - gemfile: rails80
             ruby_version: "3.4.13"
           - gemfile: rails8ruby34
             ruby_version: "3.4.13"

@@ -31,6 +31,14 @@ describe SlackBot::ApiClient do
     expect(client.response_url_post(url, delete_original: true)).not_to be_ok
   end
 
+  it "accepts slash command response paths without sending bot credentials" do
+    url = "https://hooks.slack.com/commands/test/fixture/path"
+    request = stub_request(:post, url).with { |incoming| !incoming.headers.key?("Authorization") }
+      .to_return(status: 200, body: "ok")
+    expect(client.response_url_post(url, text: "Saved")).to be_ok
+    expect(request).to have_been_requested.once
+  end
+
   it "rejects destinations outside Slack before making a request" do
     expect {
       client.response_url_post("https://demo.7c3e9a1b/actions/test", text: "Saved")

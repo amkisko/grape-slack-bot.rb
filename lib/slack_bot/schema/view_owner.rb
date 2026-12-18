@@ -38,7 +38,7 @@ module SlackBot
       def persist_view_callback(record, previous)
         source_args = previous ? previous.args : (args if respond_to?(:args))
         record.args.raw_args = source_args&.to_s
-        raise Errors::SlackApiError.new("Unable to store Slack callback") if record.save == false
+        record.save!
 
         record
       end

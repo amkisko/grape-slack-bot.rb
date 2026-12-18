@@ -76,7 +76,7 @@ module SlackBot
       return unless callback.present? && view_id.present?
 
       callback.view_id = view_id
-      callback.save
+      callback.save!
     end
 
     private
@@ -101,7 +101,7 @@ module SlackBot
     end
 
     def open_modal(view_name, context: nil)
-      self.callback ||= Callback.create(
+      @callback ||= Callback.create(
         class_name: self.class.name,
         user: @current_user,
         config: config
@@ -117,13 +117,12 @@ module SlackBot
     def update_modal(view_name, context: nil)
       return if callback.blank?
 
-      view_id = payload["view"]["id"]
-      payload = render_view(view_name, context: context)
-
+      source = payload["view"]
       self.class.update_modal(
-        view_id: view_id,
-        view: payload,
-        callback: callback
+        view_id: source["id"],
+        view: render_view(view_name, context: context),
+        callback: callback,
+        hash: source["hash"]
       )
     end
 
@@ -157,8 +156,8 @@ module SlackBot
     def payload
       @payload ||= begin
         JSON.parse(params[:payload])
-      rescue JSON::ParserError => e
-        raise SlackBot::Errors::InvalidPayloadError.new("Invalid JSON payload: #{e.message}")
+      rescue JSON::ParserError
+        raise SlackBot::Errors::InvalidPayloadError.new("Invalid JSON payload"), cause: nil
       end
     end
   end

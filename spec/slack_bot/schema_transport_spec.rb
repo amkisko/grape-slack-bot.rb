@@ -1,6 +1,59 @@
 describe SlackBot::GrapeExtension do
   include_context "with signed Slack requests"
 
+  it "requires a complete versioned signature" do
+    body = JSON.generate(type: "url_verification", challenge: "test")
+    headers = signed_headers(body, "application/json")
+    post "/events", body, headers.merge("HTTP_X_SLACK_SIGNATURE" => headers["HTTP_X_SLACK_SIGNATURE"].delete_prefix("v0="))
+    expect(last_response.status).to eq(401)
+  end
+
+  it "returns an authentication failure for a malformed timestamp" do
+    body = JSON.generate(type: "url_verification", challenge: "test")
+    headers = signed_headers(body, "application/json")
+    post "/events", body, headers.merge("HTTP_X_SLACK_REQUEST_TIMESTAMP" => "invalid")
+    expect(last_response.status).to eq(401)
+  end
+
+  it "requires the command workspace in the signed form" do
+    command = Class.new(SlackBot::Command) do
+      def call
+        {route: params[:url_token]}
+      end
+    end
+    config.slash_command_endpoint(:game, command)
+    body = Rack::Utils.build_query(command: "/game", channel_name: "directmessage")
+    post "/commands/game?team_id=T1", body, signed_headers(body)
+
+    expect(JSON.parse(last_response.body)["error"]).to eq("Team is not authorized")
+
+    body = JSON.generate(command: "/game", team_id: "T1", channel_name: "directmessage")
+    post "/commands/game?team_id=T2", body, signed_headers(body, "application/json")
+    expect(JSON.parse(last_response.body)).to eq("route" => "game")
+  end
+
+  it "passes only signed event fields to the dispatcher" do
+    received = []
+    config.event(:message, SlackBot::Event)
+    config.event_dispatcher(->(params:, **) { received << params[:user_id] })
+    body = JSON.generate(type: "event_callback", team_id: "T1", event: {type: "message"})
+    post "/events?user_id=unsigned", body, signed_headers(body, "application/json")
+
+    expect(received).to eq([nil])
+  end
+
+  it "keeps query fields out of interaction handler parameters" do
+    handler = Class.new(SlackBot::Interaction) do
+      def call
+        {extra: params[:extra], type: interaction_type}
+      end
+    end
+    config.shortcut(:create, handler)
+    send_payload("shortcut", path: "/interactions?extra=unsigned", callback_id: "create")
+
+    expect(JSON.parse(last_response.body)).to eq("extra" => nil, "type" => "shortcut")
+  end
+
   it "routes every shortcut spelling by its callback ID" do
     handler = Class.new(SlackBot::Interaction) do
       def call
@@ -102,12 +155,46 @@ describe SlackBot::GrapeExtension do
 
   it "reports malformed objects and action lists as invalid payloads" do
     [
-      {team: "T1"}, {view: 123}, {actions: ["approve"]}, {actions: [{action_id: {id: "approve"}}]}
+      {team: "T1"}, {user: {id: []}}, {view: 123}, {view: {callback_id: []}},
+      {actions: ["approve"]}, {actions: [{action_id: {id: "approve"}}]}
     ].each do |fields|
       send_payload("block_actions", **fields)
 
       expect(JSON.parse(last_response.body)["error"]).to include("Invalid Slack payload")
     end
+  end
+
+  it "rejects a malformed event before invoking a handler" do
+    body = JSON.generate(type: "event_callback", team_id: "T1", event: ["message"], payload: "extra")
+    post "/events", body, signed_headers(body, "application/json")
+    expect(JSON.parse(last_response.body)["error"]).to include("Invalid Slack payload")
+  end
+
+  it "rejects malformed option objects before running the action" do
+    handler = Class.new(SlackBot::Schema::BlockActions) do
+      action :choose, args: {selection: :selected_option_value, selections: :selected_option_values}
+      def choose(**)
+        {handled: true}
+      end
+    end
+    config.block_action(:choose, handler)
+    [{selected_option: []}, {selected_options: [false]}, {selected_options: "one"}].each do |fields|
+      send_payload("block_actions", actions: [fields.merge(action_id: "choose")])
+      expect(JSON.parse(last_response.body)["error"]).to include("Invalid Slack payload")
+    end
+    send_payload("block_actions", actions: [{action_id: "choose", selected_option: nil, selected_options: []}])
+    expect(JSON.parse(last_response.body)).to eq("handled" => true)
+  end
+
+  it "rejects a malformed command before parsing its arguments" do
+    config.slash_command_endpoint(:game, Class.new(SlackBot::Command) do
+      def call
+        {handled: true}
+      end
+    end)
+    body = JSON.generate(command: "/game", text: ["start"], team_id: "T1", channel_name: "directmessage")
+    post "/commands/game", body, signed_headers(body, "application/json")
+    expect(JSON.parse(last_response.body)["error"]).to include("Invalid Slack payload")
   end
 
   it "requires a workspace in the verified interaction payload" do

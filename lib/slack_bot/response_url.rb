@@ -3,7 +3,7 @@ require "uri"
 module SlackBot
   module ResponseUrl
     HOSTS = %w[hooks.slack.com hooks.slack-gov.com].freeze
-    PATH = %r{\A/(?:actions|services|app(?:-actions)?)/[a-zA-Z0-9_/-]+\z}
+    PATH = %r{\A/(?:actions|commands|services|app(?:-actions)?)/[a-zA-Z0-9_/-]+\z}
 
     Reply = Struct.new(:status) do
       def ok?

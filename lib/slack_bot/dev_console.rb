@@ -24,18 +24,15 @@ module SlackBot
     end
 
     def self.log_input(message = nil, &block)
-      message = yield if block
-      log(">>> #{message}")
+      log { ">>> #{block ? yield : message}" }
     end
 
     def self.log_output(message = nil, &block)
-      message = yield if block
-      log("<<< #{message}")
+      log { "<<< #{block ? yield : message}" }
     end
 
     def self.log_check(message = nil, &block)
-      message = yield if block
-      log("!!! #{message}")
+      log { "!!! #{block ? yield : message}" }
     end
   end
 end

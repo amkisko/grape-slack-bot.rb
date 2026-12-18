@@ -55,6 +55,36 @@ module SlackBot
 
       private
 
+      def valid_view_state?(view)
+        return true unless view
+        return false unless optional_string?(view["id"]) && optional_string?(view["callback_id"])
+
+        state = view["state"]
+        return true if state.nil?
+        return false unless state.is_a?(Hash)
+
+        valid_state_values?(state["values"])
+      end
+
+      def valid_state_values?(values)
+        values.nil? || (values.is_a?(Hash) && values.each_value.all? do |block|
+          block.is_a?(Hash) && block.each_value.all? { |field| valid_action?(field) }
+        end)
+      end
+
+      def valid_action_list?(actions)
+        actions.nil? || (actions.is_a?(Array) && actions.all? { |action| valid_action?(action) })
+      end
+
+      def valid_action?(action)
+        return false unless action.is_a?(Hash) && optional_string?(action["action_id"])
+
+        option = action["selected_option"]
+        options = action["selected_options"]
+        (option.nil? || option.is_a?(Hash)) &&
+          (options.nil? || (options.is_a?(Array) && options.all?(Hash)))
+      end
+
       def find_view_callback(view, user, type)
         return if user.nil?
         return if type == "view_closed" && slack_bot_config.callback_storage_instance.nil?

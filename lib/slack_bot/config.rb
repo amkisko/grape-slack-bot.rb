@@ -205,13 +205,14 @@ module SlackBot
     end
 
     def find_command_config(text)
-      return if routes.blank?
+      match = nil
+      routes.each_key do |key|
+        next unless text.start_with?(key)
+        next unless text == key || /\s/.match?(text[key.length])
 
-      route_pattern = routes.keys.map { |route_key| Regexp.escape(route_key) }.join("|")
-      route_key = text.scan(/^(#{route_pattern})(?:\s|$)/).flatten.first
-      return if route_key.blank?
-
-      routes[route_key]
+        match = key if !match || key.length > match.length
+      end
+      routes[match] if match
     end
 
     def full_token
@@ -241,9 +242,9 @@ module SlackBot
       @argument_command_configs ||= {}
       @argument_command_configs[argument_token.to_sym] ||=
         SlashCommandConfig.new(
-          command_klass: command_klass,
+          command_klass: klass || command_klass,
           token: argument_token,
-          parent_configs: [self] + (parent_configs || []),
+          parent_configs: parent_configs + [self],
           endpoint: endpoint
         )
 

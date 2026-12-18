@@ -23,34 +23,18 @@ module SlackBot
 
     def initialize(&block)
       @response = block.call
-      if response.respond_to?(:headers)
-        @retry_after_header = response.headers["Retry-After"]&.to_i
-      end
     end
 
     def ok?
-      return false unless response.status == 200
-
-      b = response.body
-      return true if b.is_a?(String) && b.start_with?('{"ok":true')
-
-      data["ok"]
+      response.status == 200 && data["ok"] == true
     end
 
     def error
-      b = response.body
-      return nil if b.is_a?(String) && !b.include?('"error"')
-
       data["error"]
     end
 
     def rate_limited?
-      return true if response.status == 429
-
-      b = response.body
-      return false if b.is_a?(String) && b.start_with?('{"ok":true')
-
-      data_rate_limited_payload
+      response.status == 429 || data_rate_limited_payload
     end
 
     def data_rate_limited_payload
@@ -58,13 +42,9 @@ module SlackBot
     end
 
     def retry_after
-      if @retry_after_header.is_a?(Integer) && !@retry_after_header.zero?
-        return @retry_after_header
-      end
-
       return 60 unless response.respond_to?(:headers)
 
-      response.headers["Retry-After"]&.to_i || 60
+      response.headers&.[]("Retry-After")&.to_i || 60
     end
 
     def slack_error?
@@ -84,12 +64,23 @@ module SlackBot
     end
 
     def data
-      return @data if instance_variable_defined?(:@data)
+      @data ||= parse_response
+    end
 
-      @data = JSON.parse(response.body)
-    rescue JSON::ParserError => e
-      SlackBot::Logger.error("Failed to parse Slack API response: #{e.message}")
-      @data = {"ok" => false, "error" => "invalid_json_response"}
+    private
+
+    def parse_response
+      parsed = JSON.parse(response.body)
+      return parsed if parsed.is_a?(Hash) && [true, false].include?(parsed["ok"])
+
+      invalid_response
+    rescue JSON::ParserError, TypeError
+      invalid_response
+    end
+
+    def invalid_response
+      SlackBot::Logger.error("Failed to parse Slack API response")
+      {"ok" => false, "error" => "invalid_json_response"}
     end
   end
 
@@ -214,8 +205,8 @@ module SlackBot
     def perform_request(&block)
       ApiResponse.from_request do
         block.call
-      rescue Faraday::Error => e
-        raise SlackBot::Errors::SlackApiError.new("Network error: #{e.message}")
+      rescue Faraday::Error
+        raise SlackBot::Errors::SlackApiError.new("Network error"), cause: nil
       end
     end
 

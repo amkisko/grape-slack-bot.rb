@@ -30,15 +30,8 @@ module SlackBot
       end
 
       def json_at_least_bytes(base, target_bytes)
-        need = [target_bytes, 1].max
-        pad = +""
-        loop do
-          payload = base.merge("pad" => pad)
-          json = JSON.generate(payload)
-          return json if json.bytesize >= need
-
-          pad << "x"
-        end
+        overhead = JSON.generate(base.merge("pad" => "")).bytesize
+        JSON.generate(base.merge("pad" => "x" * [target_bytes - overhead, 0].max))
       end
 
       def json_payload_bytes(target_kb)
@@ -59,21 +52,14 @@ module SlackBot
         )
       end
 
-      def slack_signature_hex(secret, timestamp, body)
-        sig_basestring = "v0:#{timestamp}:#{body}"
-        digest = OpenSSL::HMAC.digest("SHA256", secret, sig_basestring)
-        "v0=" + digest.unpack1("H*")
-      end
-
       def slack_signature(secret, timestamp, body)
-        slack_signature_hex(secret, timestamp, body)
+        sig_basestring = "v0:#{timestamp}:#{body}"
+        "v0=" + OpenSSL::HMAC.hexdigest("SHA256", secret, sig_basestring)
       end
 
       def verify_hmac!(signing_secret, timestamp, body, slack_signature)
-        sig_basestring = "v0:#{timestamp}:#{body}"
-        digest_bin = OpenSSL::HMAC.digest("SHA256", signing_secret, sig_basestring)
-        hex_part = slack_signature.delete_prefix("v0=")
-        raise "signature mismatch" unless ActiveSupport::SecurityUtils.secure_compare(digest_bin, [hex_part].pack("H*"))
+        expected = slack_signature(signing_secret, timestamp, body)
+        raise "signature mismatch" unless ActiveSupport::SecurityUtils.secure_compare(expected, slack_signature)
 
         true
       end

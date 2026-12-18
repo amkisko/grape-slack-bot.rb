@@ -14,7 +14,7 @@ describe SlackBot::Interaction do
 
   before do
     if callback
-      allow(callback).to receive_messages("view_id=": nil, save: nil)
+      allow(callback).to receive_messages("view_id=": nil, save!: nil)
     end
   end
 
@@ -222,7 +222,9 @@ describe SlackBot::Interaction do
       let(:params) { {payload: "invalid json"} }
 
       it "raises InvalidPayloadError" do
-        expect { subject.send(:payload) }.to raise_error(SlackBot::Errors::InvalidPayloadError)
+        expect { subject.send(:payload) }.to raise_error(SlackBot::Errors::InvalidPayloadError, "Invalid JSON payload") do |error|
+          expect(error.cause).to be_nil
+        end
       end
     end
   end
@@ -320,8 +322,17 @@ describe SlackBot::Interaction do
       subject.send(:update_modal, :test_view)
       expect(described_class).to have_received(:update_modal).with(
         view_id: "view_123",
+        hash: nil,
         view: {type: "modal"},
         callback: callback
+      )
+    end
+
+    it "sends the source revision when updating a modal" do
+      subject.payload = {"view" => {"id" => "view_123", "hash" => "revision"}}
+      subject.send(:update_modal, :test_view)
+      expect(described_class).to have_received(:update_modal).with(
+        view_id: "view_123", hash: "revision", view: {type: "modal"}, callback: callback
       )
     end
 
@@ -333,6 +344,24 @@ describe SlackBot::Interaction do
         subject.send(:update_modal, :test_view)
       end
     end
+  end
+
+  it "opens a modal from an interaction that has no existing callback" do
+    configuration = SlackBot::Config.new
+    configuration.callback_storage(ActiveSupport::Cache::MemoryStore.new)
+    interaction = Class.new(described_class) do
+      view SlackBot::View
+      def call
+        open_modal(:text_modal)
+      end
+    end
+    interaction.api_client = SlackBot::ApiClient.new(authorization_token: "test_modal")
+    stub_request(:post, "https://slack.com/api/views.open")
+      .to_return(status: 200, body: '{"ok":true,"view":{"id":"V1"}}')
+    user = Struct.new(:id).new(1)
+    instance = interaction.new(current_user: user, config: configuration, params: {payload: '{"trigger_id":"trigger"}'})
+
+    expect(instance.call.callback_id).to eq(SlackBot::Callback.find_by_view_id("V1", user: user, config: configuration).id)
   end
 
   describe "#publish_view" do

@@ -653,7 +653,7 @@ The gem implements Slack's signature verification with the following security fe
 
 - Grape >= 1.6, < 3.0
 - Rails >= 5.0 (for ActionDispatch::RemoteIp)
-- Ruby >= 3.0
+- Ruby >= 3.4
 - ActiveSupport >= 5.0
 
 ## Development

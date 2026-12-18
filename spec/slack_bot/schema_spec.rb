@@ -6,6 +6,21 @@ describe SlackBot::Schema do
     post "/commands/game", body, signed_headers(body)
   end
 
+  it "rejects malformed command arguments without echoing their contents" do
+    config.slash_command_endpoint(:game, Class.new(SlackBot::Schema::SlashCommand) do
+      def resolve
+        {text: args[:label]}
+      end
+    end)
+
+    ["label=private%", "label=%FF"].each do |text|
+      send_command(text)
+      expect(JSON.parse(last_response.body)).to eq("error" => "Invalid command arguments")
+    end
+    send_command("label=50%25")
+    expect(JSON.parse(last_response.body)).to eq("text" => "50%")
+  end
+
   it "mounts slash groups, coerces input and preserves the existing non-Schema command" do
     input = Class.new(SlackBot::Schema::InputObject) do
       argument :count, Integer, required: true

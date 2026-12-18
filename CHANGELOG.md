@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## Unreleased
+
+- Require Ruby >= 3.4 and Active Support >= 8.0.5.2.
+- Relock Rack to >= 3.2.9 and Addressable to >= 2.10.0 in the test graphs for current advisories.
+- Skip `SlackBot::DevConsole` log blocks when logging is disabled, so callers do not build discarded messages.
+
 ## 3.0.1 (2026-11-19)
 
 - Acknowledge Slack requests with a truly empty HTTP 200 body under Grape JSON format, so slash commands and interactions that open modals no longer show a blank ephemeral message.

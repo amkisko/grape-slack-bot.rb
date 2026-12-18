@@ -734,7 +734,9 @@ describe SlackBot::ApiClient do
     it "raises SlackApiError on network errors" do
       expect {
         client.views_open(trigger_id: "trigger", view: {})
-      }.to raise_error(SlackBot::Errors::SlackApiError, /Network error/)
+      }.to raise_error(SlackBot::Errors::SlackApiError, "Network error") do |error|
+        expect(error.cause).to be_nil
+      end
     end
   end
 
@@ -754,6 +756,21 @@ describe SlackBot::ApiClient do
   end
 
   describe "ApiResponse" do
+    it "does not report success until the full response is valid" do
+      ['{"ok":true', '["ok"]', "null", '{"ok":"false"}', "{}", nil].each do |body|
+        response = SlackBot::ApiResponse.new { Faraday::Response.new(response_headers: {}, status: 200, body: body) }
+        expect(response.ok?).to be(false)
+        expect(response.error).to eq("invalid_json_response")
+        expect(response).to be_slack_error
+        expect(response).not_to be_rate_limited
+      end
+    end
+
+    it "does not include response contents in parse diagnostics" do
+      response = SlackBot::ApiResponse.new { Faraday::Response.new(response_headers: {}, status: 502, body: "private-fixture") }
+      expect { response.data }.not_to output(/private-fixture/).to_stdout
+    end
+
     describe "#ok?" do
       it "returns false when status is not 200" do
         api_response = instance_double(Faraday::Response, status: 500, body: '{"ok":true}')

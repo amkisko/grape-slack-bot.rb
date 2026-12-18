@@ -7,8 +7,8 @@ module SlackBot
     def initialize(source_cursor, args:, limit: nil, page: nil)
       @source_cursor = source_cursor
       @args = args
-      @limit = limit || @args[:per_page]&.to_i || DEFAULT_LIMIT
-      @page = page || @args[:page]&.to_i || DEFAULT_PAGE
+      @limit = positive_integer(limit || args&.[](:per_page) || DEFAULT_LIMIT)
+      @page = positive_integer(page || args&.[](:page) || DEFAULT_PAGE)
     end
 
     def total_count
@@ -16,7 +16,7 @@ module SlackBot
     end
 
     def pages_count
-      (total_count.to_f / limit).ceil
+      (total_count + limit - 1) / limit
     end
 
     def offset
@@ -25,6 +25,15 @@ module SlackBot
 
     def cursor
       source_cursor.limit(limit).offset(offset)
+    end
+
+    private
+
+    def positive_integer(value)
+      number = value.is_a?(String) ? Integer(value, 10, exception: false) : value
+      return number if number.is_a?(Integer) && number.positive?
+
+      raise Errors::InvalidPayloadError.new("Invalid pagination parameters")
     end
   end
 end

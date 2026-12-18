@@ -16,8 +16,8 @@ module SlackBot
     TIMESTAMP_TOLERANCE_SECONDS = 300
     # Minimum length for Slack signing secret (Slack's requirement)
     MIN_SIGNING_SECRET_LENGTH = 32
-    PAYLOAD_OBJECTS = %w[team user view].freeze
-    ROUTE_IDENTIFIERS = %w[callback_id action_id].freeze
+    PAYLOAD_OBJECTS = %w[team user view event].freeze
+    STRING_FIELDS = %w[callback_id action_id type team_id user_id text].freeze
     NEW_INTERACTION_TYPES = %w[shortcut message_actions message_action view_closed].freeze
 
     def fetch_team_id
@@ -29,15 +29,15 @@ module SlackBot
     end
 
     def current_user
-      resolve_user_session(fetch_team_id, fetch_user_id)&.user
+      return @slack_current_user if defined?(@slack_current_user)
+
+      @slack_current_user = resolve_user_session(fetch_team_id, fetch_user_id)&.user
     end
 
     def verify_slack_signature!
-      remove_instance_variable(:@request_body_content) if instance_variable_defined?(:@request_body_content)
-
       slack_signing_secret = ENV["SLACK_SIGNING_SECRET"]
-      timestamp = slack_request_header("x-slack-request-timestamp", "X-Slack-Request-Timestamp")
-      slack_signature = slack_request_header("x-slack-signature", "X-Slack-Signature")
+      timestamp = request.get_header("HTTP_X_SLACK_REQUEST_TIMESTAMP")
+      slack_signature = request.get_header("HTTP_X_SLACK_SIGNATURE")
 
       validate_signature_headers!(slack_signing_secret, timestamp, slack_signature)
       validate_request_timestamp!(timestamp)
@@ -79,7 +79,7 @@ module SlackBot
     end
 
     def slack_request_retry?
-      slack_request_header("x-slack-retry-num", "X-Slack-Retry-Num").present?
+      request.get_header("HTTP_X_SLACK_RETRY_NUM").present?
     end
 
     def url_verification(params)
@@ -89,13 +89,11 @@ module SlackBot
 
     private
 
-    def slack_request_header(*names)
-      names.each do |name|
-        header = request.headers[name]
-        return header if header
-      end
+    def use_signed_params!(url_token = nil)
+      return if request.query_string.empty?
 
-      nil
+      params.replace(request.POST)
+      params[:url_token] = url_token if url_token
     end
 
     def validate_signature_headers!(slack_signing_secret, timestamp, slack_signature)
@@ -106,9 +104,7 @@ module SlackBot
     end
 
     def validate_request_timestamp!(timestamp)
-      request_timestamp = Integer(timestamp, 10)
-      current_timestamp = Time.now.to_i
-      return if (current_timestamp - request_timestamp).abs <= TIMESTAMP_TOLERANCE_SECONDS
+      return if /\A[0-9]{1,12}\z/.match?(timestamp) && (Time.now.to_i - timestamp.to_i).abs <= TIMESTAMP_TOLERANCE_SECONDS
 
       raise SlackBot::Errors::SignatureAuthenticationError.new("Request timestamp too old")
     end
@@ -116,47 +112,43 @@ module SlackBot
     def verify_signature_match!(slack_signing_secret, timestamp, slack_signature)
       body = request_body_content
       sig_basestring = "v0:#{timestamp}:#{body}"
-      expected_digest_bin = OpenSSL::HMAC.digest("SHA256", slack_signing_secret, sig_basestring)
-      actual_hex = slack_signature.delete_prefix("v0=")
-      return true if ActiveSupport::SecurityUtils.secure_compare(expected_digest_bin, [actual_hex].pack("H*"))
+      digest = OpenSSL::HMAC.hexdigest("SHA256", slack_signing_secret, sig_basestring)
+      return true if ActiveSupport::SecurityUtils.secure_compare("v0=#{digest}", slack_signature)
 
       raise SlackBot::Errors::SignatureAuthenticationError.new("Signature mismatch")
     end
 
     def request_body_content
-      return @request_body_content if instance_variable_defined?(:@request_body_content)
+      stream = request.body
+      return "" unless stream
 
-      return @request_body_content = "" unless request.body
-
-      request.body.rewind if request.body.respond_to?(:rewind)
-      body_content = request.body.read
-      request.body.rewind if request.body.respond_to?(:rewind)
-
-      @request_body_content = body_content
+      stream.rewind if stream.respond_to?(:rewind)
+      stream.read
+    ensure
+      stream.rewind if stream.respond_to?(:rewind)
     end
 
     def parse_interaction_payload!(raw_payload)
       payload = JSON.parse(raw_payload) if raw_payload.is_a?(String)
       raise SlackBot::Errors::InvalidPayloadError.new("Invalid JSON payload: expected an object") unless payload.is_a?(Hash)
 
-      validate_interaction_shape!(payload)
+      validate_payload_shape!(payload)
       payload
     rescue JSON::ParserError
       raise SlackBot::Errors::InvalidPayloadError.new("Invalid JSON payload"), cause: nil
     end
 
-    def validate_interaction_shape!(payload)
+    def validate_payload_shape!(payload)
       return if PAYLOAD_OBJECTS.all? { |field| payload[field].nil? || payload[field].is_a?(Hash) } &&
-        ROUTE_IDENTIFIERS.all? { |field| payload[field].nil? || payload[field].is_a?(String) } &&
-        valid_action_list?(payload["actions"])
+        STRING_FIELDS.all? { |field| optional_string?(payload[field]) } &&
+        optional_string?(payload.dig("user", "id")) &&
+        valid_action_list?(payload["actions"]) && valid_view_state?(payload["view"])
 
       raise SlackBot::Errors::InvalidPayloadError.new("Invalid Slack payload fields")
     end
 
-    def valid_action_list?(actions)
-      actions.nil? || (actions.is_a?(Array) && actions.all? do |action|
-        action.is_a?(Hash) && (action["action_id"].nil? || action["action_id"].is_a?(String))
-      end)
+    def optional_string?(field)
+      field.nil? || field.is_a?(String)
     end
 
     def authorize_interaction_team!(payload)
@@ -231,6 +223,8 @@ module SlackBot
     def self.add_commands_resource!(base)
       base.resource :commands do
         post ":url_token" do
+          use_signed_params!(params[:url_token])
+          validate_payload_shape!(params)
           command_config = slack_bot_config.find_slash_command_config(params[:url_token], params[:command], params[:text])
           command_klass = command_config&.command_klass
           raise SlackBot::Errors::SlashCommandNotImplemented.new if command_klass.blank?
@@ -254,6 +248,7 @@ module SlackBot
     def self.add_interactions_resource!(base)
       base.resource :interactions do
         post do
+          use_signed_params!
           payload = parse_interaction_payload!(request.POST["payload"])
           team_id = authorize_interaction_team!(payload)
           action_user = resolve_action_user(payload, team_id)&.user
@@ -273,6 +268,8 @@ module SlackBot
         post do
           return blank_slack_response! if slack_request_retry?
 
+          use_signed_params!
+          validate_payload_shape!(params)
           result = case params[:type]
           when "url_verification"
             url_verification(params)
