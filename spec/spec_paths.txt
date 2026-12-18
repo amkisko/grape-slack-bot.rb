@@ -10,6 +10,7 @@ spec/slack_bot/concerns/interaction_klass_spec.rb
 spec/slack_bot/concerns/pager_klass_spec.rb
 spec/slack_bot/concerns/view_klass_spec.rb
 spec/slack_bot/config_spec.rb
+spec/slack_bot/dev_console_isolation_spec.rb
 spec/slack_bot/dev_console_spec.rb
 spec/slack_bot/errors_spec.rb
 spec/slack_bot/event_spec.rb

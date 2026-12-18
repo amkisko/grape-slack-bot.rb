@@ -757,18 +757,20 @@ describe SlackBot::ApiClient do
 
   describe "ApiResponse" do
     it "does not report success until the full response is valid" do
-      ['{"ok":true', '["ok"]', "null", '{"ok":"false"}', "{}", nil].each do |body|
-        response = SlackBot::ApiResponse.new { Faraday::Response.new(response_headers: {}, status: 200, body: body) }
-        expect(response.ok?).to be(false)
-        expect(response.error).to eq("invalid_json_response")
-        expect(response).to be_slack_error
-        expect(response).not_to be_rate_limited
-      end
+      expect {
+        ['{"ok":true', '["ok"]', "null", '{"ok":"false"}', "{}", nil].each do |body|
+          response = SlackBot::ApiResponse.new { Faraday::Response.new(response_headers: {}, status: 200, body: body) }
+          expect(response.ok?).to be(false)
+          expect(response.error).to eq("invalid_json_response")
+          expect(response).to be_slack_error
+          expect(response).not_to be_rate_limited
+        end
+      }.not_to output.to_stdout
     end
 
     it "does not include response contents in parse diagnostics" do
       response = SlackBot::ApiResponse.new { Faraday::Response.new(response_headers: {}, status: 502, body: "private-fixture") }
-      expect { response.data }.not_to output(/private-fixture/).to_stdout
+      expect { response.data }.not_to output.to_stdout
     end
 
     describe "#ok?" do
