@@ -2,10 +2,9 @@
 
 ## Goal
 
-Keep the product correct under higher load while using less CPU, resident
-memory, storage growth, and network bytes than the previous accepted ceiling.
-Time behaviour (latency, near-linear scaling) stays a sibling series; do not
-trade correctness for a lower number.
+Preserve correctness and security under higher load while tightening resource
+ceilings. Measure timing alongside CPU, resident memory, storage growth, and
+network use.
 
 ## States
 
@@ -40,20 +39,14 @@ Before baseline:
 
 ## Pressure cooker
 
-Pressure is not a one-cycle gate. Analogy: bring the pot to temperature, then
-hold until it boils.
-
-1. Bring to temperature - raise load to L1 and set new ceilings from the
-   per-series propose-basis.
-2. Hold until it boils - run at least 10 optimize/prove cycles at L1 against
-   those ceilings (or deliberately tighter ceilings). One green prove is not
-   an accepted episode.
-3. Each boil cycle - name the primary series; one hypothesis; one change;
-   remeasure; append the iteration log (measurement, change, prove pass/fail).
-4. Samples versus iterations - samples-per-load (noise and median/max; n >= 3
-   for gate, propose, and write) is not the same as episode iterations
-   (cooker; N >= 10). Neither replaces the other.
-5. House default N >= 10. Binding may raise N when the hot path warrants it.
+1. Raise load to L1 and set new ceilings using each series' propose basis.
+2. Run at least 10 optimize/prove cycles at L1 against those ceilings or
+   tighter ones. The consumer binding may require more cycles.
+3. In each cycle, name one primary series, test one hypothesis with one
+   change, and remeasure. Log the change, measurement, and proof outcome.
+4. Collect at least three samples per load when gating, proposing, or writing
+   ceilings. The sample minimum applies within a load step. The cycle minimum
+   applies to the episode.
 
 ## Primary series
 
@@ -154,8 +147,7 @@ Each episode records:
 - primary series per optimize cycle
 - ceilings before and after (or proposed), with propose-basis per series
 - which series failed the gate
-- iteration log 1..N (change, measurement, prove)
-- optimizations tried and whether prove passed
+- iteration log 1..N (change, benchmark results, required check results, accept or reject)
 - network marked `not_in_scope` when the probe never left the machine
 - Memory probe class (`process_lifetime` or `isolated_stage`)
 
@@ -166,6 +158,13 @@ Do not claim cheaper, smaller, faster, or greener without the samples above.
 Until measured, label those claims as inference.
 
 ## Optimization discipline
+
+Use `efficiency-priorities` when choosing a candidate and deciding whether to
+keep it. Preserve correctness and security and pass required tests. Then meet
+named hot-path performance budgets. Among candidates that meet those
+conditions and the product requirements, prefer lower measured resource use,
+then less code that keeps resource use at or below its measured level. Reject
+a candidate that fails any required check, even if its primary series improves.
 
 - change only the named primary series; avoid broad rewrites
 - re-run the failed load before declaring success

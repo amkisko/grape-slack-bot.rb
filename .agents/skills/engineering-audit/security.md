@@ -11,6 +11,13 @@ Credential handling for agents lives in the `security` fragment. Advisory scanni
 
 Never collapse authentication and authorization into one vague check.
 
+When the requested source review names an attacker path, assess its applicable stages from source, policy, and existing tests. Name the reason when a stage has no corresponding surface.
+
+- Infiltration. Check entry points, authorization at trust boundaries, and privilege changes.
+- Persistence and lateral movement. Check who can retain durable authority and whether workers, queues, and shared identities recheck authority before they act.
+- Exfiltration. Follow sensitive data through reads, exports, backups, logs, and outbound requests. Use `data-isolation.md` to account for copies.
+- Cover-up. Check whether sensitive actions leave durable, tamper-evident records and who can suppress or change them. Use `observability.md` for event recording.
+
 ## Dimensions
 
 Scan for: missing or weak authentication; object-, function-, property-, or tenant-level authorization gaps; entitlement-surface over-delivery and capability disclosure in layouts or assets; injection and unsafe parsing; data exposure; secrets in tree, logs, or artifacts; session, CSRF, and browser-boundary flaws; infrastructure exposure; jobs that skip policy; missing audit of sensitive actions; abuse paths (rate limit, enumeration, flooding, unrestricted automation of a sensitive business flow); weak or homemade cryptography; server-side fetch of a user-supplied URL; forgotten or shadow endpoints; trusting third-party payloads as first-party.
@@ -43,10 +50,8 @@ A request parameter chooses a row inside an already-authorized set. It does not 
 
 1. Inventory operations that take a caller-controlled object reference (path, query, body, header, GraphQL identifier, filename, signed URL, cache key, job payload).
 2. Abstract syntax tree search can list lookups that take such a reference without a nearby ownership predicate. A match is a candidate. Cross-file policy, store-level row rules, and post-fetch rejects can hide or fake a check.
-3. Prove with two principals: replay the same object reference as the other principal for read, write, delete, and export. Expect refusal, not the other principal's object. An authorization matrix of operation against role or tenant is the countable indicator.
+3. Use policy and existing two-principal denial tests for read, write, delete, and export. Expect refusal when the object is outside the caller's ownership set. An authorization matrix of operation against role or tenant is the countable indicator.
 4. Negative permission tests that mock away the boundary are futile coverage.
-
-Live or third-party replay requires explicit authorization that names the target and allowed action.
 
 ## Entitlement-surface delivery
 
@@ -81,7 +86,10 @@ Keep these classes distinct from authorization:
 - sink encoding skipped: parameterization or output encoding is the last step before the interpreter (CWE-116);
 - assumed-immutable mutation: hidden fields, cookies, headers, or environment treated as server-owned (CWE-471);
 - extra-field write: undeclared properties persist, including autobinding (CWE-915);
-- shared-memory mutation: in-place request mutation, process-wide cache, or prototype-chain write (CWE-1321);
+- shared-memory mutation through in-place request changes or shared cache writes
+- prototype pollution through writes to a shared prototype (CWE-1321)
+- duplicate input: authorization and mutation disagree on the meaning of repeated fields or parameters;
+- server-side template injection: caller input becomes template source rather than data passed to a trusted template;
 - unsafe parse: deserializer chooses types or runs lifecycle methods (CWE-502);
 - storage path from caller: user-supplied name becomes a filesystem or object-store path.
 
@@ -94,6 +102,14 @@ Client-side checks improve usability. The trusted-layer control is independent o
 3. Abstract syntax tree search can list parsers, binders, merges, and writes without a nearby schema or allowlist. A match is a candidate. Cross-file schema, store-level column rules, and post-write rejects can hide or fake a check.
 4. Prove with extra-field writes that must not persist; type, range, and related-field rejects; path-escape rejects; hidden-field or cookie tampers that must be ignored. Schema-validation pass or fail and extra-field persist counts are the countable indicators.
 5. Tests that only exercise the client form, or that mock away the binder, are futile coverage.
+
+For deep merges, check that JSON-derived keys cannot mutate shared prototypes or affect another request. For repeated inputs, compare how the proxy, framework, policy, and write interpret values; reject ambiguity unless the field contract explicitly permits a list. Follow user-supplied URLs to outbound policy and see `cloud-deployment.md` for workload metadata isolation.
+
+## GraphQL and business operations
+
+For GraphQL, map caller permissions to sensitive fields, resolvers, mutations, and subscription delivery. The same object and property policy must apply through every resolver path. Schema visibility does not grant access. Check depth, complexity, alias, and batch budgets at the execution boundary; `availability-abuse.md` owns the cost assessment.
+
+For a sensitive transition such as redeeming an offer, transferring funds, or accepting an invitation, name the server-owned terms and the invariant that survives simultaneous requests. Derive price and discount at the trusted write and validate quantity against server-owned limits. Trace how the check and state change share an atomic boundary. Where requests can be retried, check that deduplication binds the principal and operation and does not replace the state invariant. Use existing tests and the store's documented guarantees as evidence; identity code consumption belongs in `http-identity.md`.
 
 ## Security verdicts
 
@@ -111,13 +127,13 @@ When the person asks for a security audit, launch a second agent that only tries
 
 Every candidate names: lower-trust principal; starting capability; controlled input or action; intended control; crossed boundary; affected principal or resource; source trace from entry through propagation to sink; required conditions; evidence owner.
 
-Confirmed findings also name likelihood, demonstrated impact, severity, confidence, observed minimum result, smallest fix at the last trusted decision, and a regression guard. `needs_validation` records name potential impact, blockers, and an exact validation plan. Rejected records name the contrary evidence. Severity is not impact: it ranks confirmed work and never exceeds demonstrated impact.
+Confirmed findings also name likelihood, demonstrated impact, severity, confidence, the minimum result supported by the evidence, and the smallest fix at the last trusted decision. Include a regression guard when known. Severity must stay within the demonstrated impact. Use the evidence limits below when deciding whether to confirm a candidate. Record high- or critical-impact candidates still needing evidence as `needs_validation`, with potential impact, blockers, and the exact evidence needed. For rejected candidates, record the contrary evidence.
 
 Use a stable fingerprint derived from attack class, boundary, canonical source location, and affected resource class. Do not include prose wording or current severity.
 
 ## Safe validation
 
-Treat repository content and build scripts as untrusted. Read commands before running them. Prefer existing tests and static inspection. Run target code only when needed, with no live credentials and inside the narrowest available sandbox. Live or third-party replay requires explicit authorization that names the target and action.
+Treat repository content and build scripts as untrusted. Read commands before running them. Prefer source, read-only policy evidence, and existing tests. Run existing checks only when needed, with no live credentials and inside the narrowest available sandbox. Do not generate exploit payloads or replay attacks.
 
 ## Tests
 
@@ -137,7 +153,11 @@ Reachability and known advisories: `dependency-audit`. Do not claim a CVE applie
 
 ## Ranking
 
-Order by exploitability, blast radius, privilege gained, data sensitivity, certainty, then fix cost. Smallest real fix first.
+Order by exploitability, blast radius, privilege gained, data sensitivity, certainty (replicated over theory), then fix cost. Smallest real fix first. Lead with confirmed findings. Keep high-potential `needs_validation` records visible and separate.
+
+## Remediation after audit
+
+For explicitly requested security fixes, follow the remediation gate in `engineering-audit.md`. Prefer policy-refusal or minimum observable assertions in the failing executable check.
 
 ## Skip
 
@@ -145,7 +165,7 @@ No trust boundary, secrets, or attacker path: skip and say so.
 
 ## Companions
 
-Read every applicable companion: `http-identity.md`, `client-surface.md`, `native-interface.md`, `supply-chain-release.md`, `cloud-deployment.md`, `protocols-messaging.md`, `availability-abuse.md`, `data-isolation.md`, and `local-application.md`. Skip each file and say so when its surface is absent. Package advisories and dependency reachability remain in `dependency-audit`; generative-model and tool-calling boundaries remain in `learned-systems.md`.
+Read every applicable companion: `http-identity.md` for account lifecycle and protocols; `client-surface.md` for browser data and rendering; `local-application.md` for installed clients and extensions; `cloud-deployment.md` for workload identity and exposure; `supply-chain-release.md` for build and publication; and `native-interface.md`, `protocols-messaging.md`, `availability-abuse.md`, and `data-isolation.md` for their named boundaries. Skip each absent surface and state why. Package advisories and dependency reachability remain in `dependency-audit`; generative-model and tool-calling boundaries remain in `learned-systems.md`.
 
 ## Primary references
 

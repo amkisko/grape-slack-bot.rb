@@ -25,6 +25,8 @@ Ask whether the person can complete the task on a narrow surface, a short surfac
 
 Related: `keep-the-work` keeps the place and in-progress answers after a refusal. This mode asks whether the surface is usable before that refusal. Whether layouts and assets omit capabilities the principal cannot use stays in security review mode.
 
+Read `application-reliability.md` when the flow must restore usable and current state after an interruption.
+
 ## Component states
 
 When the tree has reusable presentation units, audit each unit for default, disabled, loading, error, empty, long text, translated text, and the platform's contrast or color-scheme variants. A catalogue or preview surface that exposes those states is the laboratory; full-application flows come after the units are covered.
